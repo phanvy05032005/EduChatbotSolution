@@ -7,6 +7,7 @@ using EduChatbot.Models.Enums;
 using EduChatbot.Models.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace EduChatbot.Business.Services;
 
@@ -14,13 +15,16 @@ public class SubscriptionAccessService : ISubscriptionAccessService
 {
     private readonly ApplicationDbContext _context;
     private readonly UserManager<ApplicationUser> _userManager;
+    private readonly ILogger<SubscriptionAccessService> _logger;
 
     public SubscriptionAccessService(
         ApplicationDbContext context,
-        UserManager<ApplicationUser> userManager)
+        UserManager<ApplicationUser> userManager,
+        ILogger<SubscriptionAccessService> logger)
     {
         _context = context;
         _userManager = userManager;
+        _logger = logger;
     }
 
     public async Task EnsureBasicSubscriptionAsync(string userId)
@@ -42,12 +46,18 @@ public class SubscriptionAccessService : ISubscriptionAccessService
                 .FirstOrDefaultAsync(p => p.Name == "Basic")
                 ?? throw new InvalidOperationException("Basic plan is missing from database.");
 
-            // Create active Basic subscription
+            // Create suspended Basic subscription if the user is already premium
+            var status = user.SubscriptionType == SubscriptionType.PREMIUM 
+                ? SubscriptionStatus.SUSPENDED 
+                : SubscriptionStatus.ACTIVE;
+
+            _logger.LogInformation("Creating default Basic subscription for user {UserId} with status {Status}.", userId, status);
+
             var subscription = new Subscription
             {
                 UserId = userId,
                 SubscriptionPlanId = basicPlan.Id,
-                Status = SubscriptionStatus.ACTIVE,
+                Status = status,
                 StartDate = DateTime.UtcNow,
                 EndDate = null,
                 RemainingRequests = basicPlan.RequestLimit,
@@ -62,20 +72,33 @@ public class SubscriptionAccessService : ISubscriptionAccessService
 
     public async Task<Subscription?> GetCurrentSubscriptionAsync(string userId)
     {
-        // Prioritize ACTIVE Premium first
-        var premium = await _context.Subscriptions
+        var allSubs = await _context.Subscriptions
             .Include(s => s.Plan)
-            .FirstOrDefaultAsync(s => s.UserId == userId && s.Plan.Name == "Premium" && s.Status == SubscriptionStatus.ACTIVE);
+            .Where(s => s.UserId == userId)
+            .ToListAsync();
 
+        _logger.LogInformation("GetCurrentSubscriptionAsync for user {UserId}. Subscriptions in DB: {Subs}", 
+            userId, 
+            string.Join("; ", allSubs.Select(s => $"{s.Plan.Name}: ID={s.Id}, Status={s.Status}, Remaining={s.RemainingRequests}, WindowStart={s.RequestWindowStart}")));
+
+        // Prioritize ACTIVE Premium first
+        var premium = allSubs.FirstOrDefault(s => s.Plan.Name == "Premium" && s.Status == SubscriptionStatus.ACTIVE);
         if (premium != null)
         {
+            _logger.LogInformation("Resolved active Premium subscription: ID={SubId}, Remaining={Remaining}", premium.Id, premium.RemainingRequests);
             return premium;
         }
 
         // Fallback to ACTIVE Basic
-        return await _context.Subscriptions
-            .Include(s => s.Plan)
-            .FirstOrDefaultAsync(s => s.UserId == userId && s.Plan.Name == "Basic" && s.Status == SubscriptionStatus.ACTIVE);
+        var basic = allSubs.FirstOrDefault(s => s.Plan.Name == "Basic" && s.Status == SubscriptionStatus.ACTIVE);
+        if (basic != null)
+        {
+            _logger.LogInformation("Resolved active Basic subscription: ID={SubId}, Remaining={Remaining}", basic.Id, basic.RemainingRequests);
+            return basic;
+        }
+
+        _logger.LogWarning("No active Premium or Basic subscription found for user {UserId}.", userId);
+        return null;
     }
 
     public async Task ReconcileExpiredSubscriptionsAsync(string userId)
@@ -91,6 +114,9 @@ public class SubscriptionAccessService : ISubscriptionAccessService
 
         if (expiredPremium != null)
         {
+            _logger.LogInformation("Found expired Premium subscription ID={SubId} for user {UserId}. EndDate={End}, Now={Now}. Reverting to Basic.",
+                expiredPremium.Id, userId, expiredPremium.EndDate, now);
+
             using var dbTransaction = await _context.Database.BeginTransactionAsync();
             try
             {
@@ -139,8 +165,9 @@ public class SubscriptionAccessService : ISubscriptionAccessService
                 await _context.SaveChangesAsync();
                 await dbTransaction.CommitAsync();
             }
-            catch
+            catch (Exception ex)
             {
+                _logger.LogError(ex, "Failed to reconcile expired subscription for user {UserId}", userId);
                 await dbTransaction.RollbackAsync();
                 throw;
             }
@@ -163,9 +190,17 @@ public class SubscriptionAccessService : ISubscriptionAccessService
         }
 
         var now = DateTime.UtcNow;
+        // Ensure both dates are UTC kind before subtraction to avoid local timezone offset comparison issues
+        var windowStart = DateTime.SpecifyKind(currentSub.RequestWindowStart, DateTimeKind.Utc);
+        var diff = now - windowStart;
+
+        _logger.LogInformation("Quota check: userId={UserId}, subId={SubId}, planName={PlanName}, remaining={Remaining}, windowStart={Start}, now={Now}, diffMinutes={Diff}, refreshInterval={Interval}",
+            userId, currentSub.Id, plan.Name, currentSub.RemainingRequests, windowStart, now, diff.TotalMinutes, plan.RefreshIntervalMinutes);
+
         // Lazy refresh request quota
-        if (now - currentSub.RequestWindowStart >= TimeSpan.FromMinutes(plan.RefreshIntervalMinutes))
+        if (diff >= TimeSpan.FromMinutes(plan.RefreshIntervalMinutes))
         {
+            _logger.LogInformation("Refreshing request quota for subId={SubId} from {OldRemaining} to {NewLimit}", currentSub.Id, currentSub.RemainingRequests, plan.RequestLimit);
             currentSub.RemainingRequests = plan.RequestLimit;
             currentSub.RequestWindowStart = now;
             currentSub.UpdatedAt = now;
@@ -181,11 +216,28 @@ public class SubscriptionAccessService : ISubscriptionAccessService
     public async Task ConsumeChatRequestAsync(string userId)
     {
         var currentSub = await GetCurrentSubscriptionAsync(userId);
-        if (currentSub != null && currentSub.RemainingRequests > 0)
+        if (currentSub != null)
         {
-            currentSub.RemainingRequests -= 1;
-            currentSub.UpdatedAt = DateTime.UtcNow;
-            await _context.SaveChangesAsync();
+            _logger.LogInformation("Consuming request: userId={UserId}, subId={SubId}, planName={PlanName}, oldRemaining={Old}",
+                userId, currentSub.Id, currentSub.Plan.Name, currentSub.RemainingRequests);
+
+            if (currentSub.RemainingRequests > 0)
+            {
+                currentSub.RemainingRequests -= 1;
+                currentSub.UpdatedAt = DateTime.UtcNow;
+                await _context.SaveChangesAsync();
+
+                _logger.LogInformation("Consumed request successfully: subId={SubId}, newRemaining={New}",
+                    currentSub.Id, currentSub.RemainingRequests);
+            }
+            else
+            {
+                _logger.LogWarning("Cannot consume request: subId={SubId} remaining requests is already 0.", currentSub.Id);
+            }
+        }
+        else
+        {
+            _logger.LogWarning("Cannot consume request: no active subscription resolved for user {UserId}.", userId);
         }
     }
 

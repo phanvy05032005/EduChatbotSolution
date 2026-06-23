@@ -18,5 +18,5 @@ public interface IPayOSPaymentService
     /// <summary>
     /// Xử lý webhook JSON từ PayOS, verify chữ ký rồi đồng bộ transaction thật từ PayOS.
     /// </summary>
-    Task<PaymentTransaction> ProcessWebhookAsync(string webhookPayload);
+    Task<PaymentTransaction?> ProcessWebhookAsync(string webhookPayload);
 }

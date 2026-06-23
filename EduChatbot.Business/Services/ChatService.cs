@@ -5,7 +5,10 @@ using EduChatbot.Data.Repositories;
 using EduChatbot.Models;
 using EduChatbot.Models.Identity;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using System.Collections.Generic;
+using System.Threading.Tasks;
 
 namespace EduChatbot.Business.Services;
 
@@ -17,6 +20,7 @@ public class ChatService : IChatService
     private readonly OpenRouterSettings _settings;
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly ISubscriptionAccessService _accessService;
+    private readonly ILogger<ChatService> _logger;
 
     public ChatService(
         IChatRepository chatRepository,
@@ -24,7 +28,8 @@ public class ChatService : IChatService
         HttpClient httpClient,
         UserManager<ApplicationUser> userManager,
         ISubscriptionAccessService accessService,
-        IOptions<OpenRouterSettings> settings)
+        IOptions<OpenRouterSettings> settings,
+        ILogger<ChatService> logger)
     {
         _chatRepository = chatRepository;
         _embeddingService = embeddingService;
@@ -32,6 +37,7 @@ public class ChatService : IChatService
         _userManager = userManager;
         _accessService = accessService;
         _settings = settings.Value;
+        _logger = logger;
     }
 
     public async Task<List<ChatConversation>> GetConversationsAsync(string userId)
@@ -64,6 +70,7 @@ public class ChatService : IChatService
 
     public async Task<ChatMessage> SendMessageAsync(int conversationId, string userId, string question)
     {
+        _logger.LogInformation("SendMessageAsync starting for user {UserId}", userId);
         await _accessService.CheckCanChatAsync(userId);
 
         // Step 1: Save user message to DB.
@@ -108,6 +115,8 @@ public class ChatService : IChatService
             CreatedAt = DateTime.UtcNow
         };
         await _chatRepository.AddMessageAsync(aiMessage);
+
+        _logger.LogInformation("SendMessageAsync: AI response saved. Consuming request quota for user {UserId}", userId);
         await _accessService.ConsumeChatRequestAsync(userId);
 
         var user = await _userManager.FindByIdAsync(userId);

@@ -5,6 +5,9 @@ using EduChatbot.Models.Identity;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.Extensions.Logging;
+using System;
+using System.Threading.Tasks;
 
 namespace EduChatbot.Web.Pages.Subscription;
 
@@ -12,10 +15,14 @@ namespace EduChatbot.Web.Pages.Subscription;
 public class CallbackModel : PageModel
 {
     private readonly IPayOSPaymentService _paymentService;
+    private readonly ILogger<CallbackModel> _logger;
 
-    public CallbackModel(IPayOSPaymentService paymentService)
+    public CallbackModel(
+        IPayOSPaymentService paymentService,
+        ILogger<CallbackModel> logger)
     {
         _paymentService = paymentService;
+        _logger = logger;
     }
 
     public bool IsSuccess { get; private set; }
@@ -30,46 +37,54 @@ public class CallbackModel : PageModel
         [FromQuery] string? code,
         [FromQuery] string? id)
     {
+        _logger.LogInformation("Subscription callback invoked. Query: orderCode={OrderCode}, status={Status}, cancel={Cancel}, code={Code}, id={Id}",
+            orderCode, status, cancel, code, id);
+
         if (orderCode == null || orderCode <= 0)
         {
-            IsProcessed = false;
-            Message = "Không tìm thấy thông tin giao dịch.";
-            return Page();
+            _logger.LogWarning("Callback invoked without valid orderCode.");
+            TempData["SubMessage"] = "Không tìm thấy thông tin giao dịch hoặc mã đơn hàng không hợp lệ.";
+            TempData["SubMessageType"] = "warning";
+            return RedirectToPage("/Subscription/Plans");
         }
 
         try
         {
             var transaction = await _paymentService.ProcessCallbackAsync(orderCode.Value);
-            IsProcessed = true;
+            _logger.LogInformation("Callback synced transaction: orderCode={OrderCode}, status={Status}, previousStatus={Prev}",
+                orderCode, transaction.Status, status);
 
-            switch (transaction.Status)
+            if (transaction.Status == PaymentStatus.SUCCESS)
             {
-                case PaymentStatus.SUCCESS:
-                    IsSuccess = true;
-                    Message = "Thanh toán Premium thành công. Tài khoản của bạn đã được nâng cấp.";
-                    break;
-                case PaymentStatus.CANCELLED:
-                    IsSuccess = false;
-                    Message = "Thanh toán đã bị hủy. Bạn vẫn đang sử dụng gói Basic.";
-                    break;
-                case PaymentStatus.FAILED:
-                    IsSuccess = false;
-                    Message = "Thanh toán thất bại. Vui lòng thử lại.";
-                    break;
-                default:
-                    IsSuccess = false;
-                    Message = "Giao dịch đang chờ xử lý. Vui lòng kiểm tra lại sau.";
-                    break;
+                TempData["SubMessage"] = "Thanh toán Premium thành công. Tài khoản của bạn đã được nâng cấp.";
+                TempData["SubMessageType"] = "success";
+                return RedirectToPage("/Subscription/Me");
+            }
+            else if (transaction.Status == PaymentStatus.CANCELLED)
+            {
+                TempData["SubMessage"] = "Thanh toán đã bị hủy. Bạn vẫn đang sử dụng gói Basic.";
+                TempData["SubMessageType"] = "warning";
+                return RedirectToPage("/Subscription/Plans");
+            }
+            else if (transaction.Status == PaymentStatus.FAILED)
+            {
+                TempData["SubMessage"] = "Thanh toán thất bại. Vui lòng thử lại.";
+                TempData["SubMessageType"] = "warning";
+                return RedirectToPage("/Subscription/Plans");
+            }
+            else
+            {
+                TempData["SubMessage"] = "Giao dịch đang chờ xử lý hoặc ở trạng thái không rõ.";
+                TempData["SubMessageType"] = "warning";
+                return RedirectToPage("/Subscription/Plans");
             }
         }
-        catch (InvalidOperationException ex)
+        catch (Exception ex)
         {
-            IsProcessed = false;
-            IsSuccess = false;
-            Message = ex.Message;
-            ErrorDetail = "Không thể xác minh thanh toán, vui lòng thử lại.";
+            _logger.LogError(ex, "Error processing callback for orderCode={OrderCode}", orderCode);
+            TempData["SubMessage"] = $"Lỗi xác minh thanh toán: {ex.Message}";
+            TempData["SubMessageType"] = "warning";
+            return RedirectToPage("/Subscription/Plans");
         }
-
-        return Page();
     }
 }

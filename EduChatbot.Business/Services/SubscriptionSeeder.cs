@@ -54,5 +54,33 @@ public static class SubscriptionSeeder
         {
             await context.SaveChangesAsync();
         }
+
+        // Seed default Course
+        var defaultCourse = await context.Courses.FirstOrDefaultAsync(c => c.Code == "PRN222");
+        if (defaultCourse == null)
+        {
+            defaultCourse = new Course
+            {
+                Code = "PRN222",
+                Name = "Đề án .NET",
+                Description = "Lập trình ứng dụng với C# và .NET"
+            };
+            context.Courses.Add(defaultCourse);
+            await context.SaveChangesAsync();
+        }
+
+        // Link default Course to all documents that do not have a course assigned yet
+        var unassignedDocuments = await context.Documents
+            .Where(d => d.CourseId == null)
+            .ToListAsync();
+
+        if (unassignedDocuments.Any())
+        {
+            foreach (var doc in unassignedDocuments)
+            {
+                doc.CourseId = defaultCourse.Id;
+            }
+            await context.SaveChangesAsync();
+        }
     }
 }

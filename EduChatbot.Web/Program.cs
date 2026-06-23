@@ -56,6 +56,14 @@ app.MapPost("/api/payment/payos/webhook", async (HttpRequest request, IPayOSPaym
     try
     {
         var transaction = await paymentService.ProcessWebhookAsync(payload);
+        if (transaction == null)
+        {
+            return Results.Ok(new
+            {
+                success = true,
+                message = "Webhook verified but transaction not found locally (ignored)."
+            });
+        }
         return Results.Ok(new
         {
             success = true,
@@ -112,6 +120,6 @@ static async Task ConfirmPayOSWebhookAsync(IServiceProvider services, ILogger lo
     }
     catch (Exception ex)
     {
-        logger.LogWarning(ex, "Unable to confirm PayOS webhook for {WebhookUrl}", options.WebhookUrl);
+        logger.LogWarning(ex, "Unable to confirm PayOS webhook for {WebhookUrl}. Webhook validation failed. Please check your ngrok/public URL and PayOS credentials in config. The application will continue running.", options.WebhookUrl);
     }
 }

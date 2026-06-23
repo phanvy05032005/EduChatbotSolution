@@ -176,10 +176,10 @@ public class PayOSPaymentService : IPayOSPaymentService
 
     public async Task<PaymentTransaction> ProcessCallbackAsync(long orderCode)
     {
-        return await SyncTransactionStatusAsync(orderCode);
+        return (await SyncTransactionStatusAsync(orderCode, throwIfMissing: true))!;
     }
 
-    public async Task<PaymentTransaction> ProcessWebhookAsync(string webhookPayload)
+    public async Task<PaymentTransaction?> ProcessWebhookAsync(string webhookPayload)
     {
         if (string.IsNullOrWhiteSpace(webhookPayload))
         {
@@ -206,7 +206,8 @@ public class PayOSPaymentService : IPayOSPaymentService
         try
         {
             var verifiedWebhook = await _payOSClient.Webhooks.VerifyAsync(webhook);
-            return await SyncTransactionStatusAsync(verifiedWebhook.OrderCode);
+            _logger.LogInformation("PayOS webhook verified successfully for orderCode={OrderCode}", verifiedWebhook.OrderCode);
+            return await SyncTransactionStatusAsync(verifiedWebhook.OrderCode, throwIfMissing: false);
         }
         catch (Exception ex)
         {
@@ -215,13 +216,22 @@ public class PayOSPaymentService : IPayOSPaymentService
         }
     }
 
-    private async Task<PaymentTransaction> SyncTransactionStatusAsync(long orderCode)
+    private async Task<PaymentTransaction?> SyncTransactionStatusAsync(long orderCode, bool throwIfMissing = true)
     {
         var transaction = await _context.PaymentTransactions
             .Include(pt => pt.User)
             .Include(pt => pt.Subscription)
-            .FirstOrDefaultAsync(pt => pt.OrderCode == orderCode)
-            ?? throw new InvalidOperationException("Không tìm thấy giao dịch.");
+            .FirstOrDefaultAsync(pt => pt.OrderCode == orderCode);
+
+        if (transaction == null)
+        {
+            if (throwIfMissing)
+            {
+                throw new InvalidOperationException("Không tìm thấy giao dịch.");
+            }
+            _logger.LogWarning("PayOS sync status ignored because orderCode was not found locally. orderCode={OrderCode}", orderCode);
+            return null;
+        }
 
         // Idempotent: đã xử lý rồi thì trả luôn
         if (transaction.Status == PaymentStatus.SUCCESS)

@@ -24,4 +24,6 @@ public class SubscriptionPlanViewModel
     public int RefreshIntervalMinutes { get; set; }
 
     public int? DurationDays { get; set; }
+
+    public int RemainingRequests { get; set; }
 }

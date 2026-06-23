@@ -13,6 +13,12 @@
         <div class="sub-kicker">Subscription</div>
         <h1>Chọn gói phù hợp với bạn</h1>
         <p>Nâng cấp lên Premium để mở khóa Quiz, tăng token limit và trải nghiệm đầy đủ hệ thống.</p>
+        <div style="margin-top: 1.25rem;">
+            <a asp-page="/Subscription/Me" class="sub-link-btn" style="display: inline-flex; align-items: center; gap: 0.5rem; text-decoration: none; padding: 0.5rem 1rem; border-radius: 6px; background: rgba(255,255,255,0.1); color: #fff; font-size: 0.9rem; font-weight: 500; border: 1px solid rgba(255,255,255,0.15); transition: background 0.2s;">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                Xem gói dịch vụ của tôi
+            </a>
+        </div>
     </header>
 
     @if (TempData["SubMessage"] != null)
@@ -38,13 +44,6 @@
             var isPremium = plan.Type == "PREMIUM";
 
             <div class="sub-plan-card @(isPremium ? "is-premium" : "")">
-                @if (plan.Current)
-                {
-                    <div class="sub-current-badge">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
-                        Đang sử dụng
-                    </div>
-                }
 
                 <h3 class="sub-plan-name">@plan.Name</h3>
 
@@ -92,7 +91,7 @@
                         {
                             <div class="sub-already-badge">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
-                                Gói hiện tại
+                                Gói hiện tại (Còn @plan.RemainingRequests/@plan.RequestLimit lượt)
                             </div>
                         }
                     }
@@ -102,7 +101,7 @@
                         {
                             <div class="sub-already-badge">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
-                                Bạn đã là Premium
+                                Bạn đã là Premium (Còn @plan.RemainingRequests/@plan.RequestLimit lượt)
                             </div>
                         }
                         else
