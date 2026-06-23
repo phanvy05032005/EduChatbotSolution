@@ -18,4 +18,10 @@ public class SubscriptionPlanViewModel
     /// true nếu user hiện tại đang dùng gói này.
     /// </summary>
     public bool Current { get; set; }
+
+    public int RequestLimit { get; set; }
+
+    public int RefreshIntervalMinutes { get; set; }
+
+    public int? DurationDays { get; set; }
 }

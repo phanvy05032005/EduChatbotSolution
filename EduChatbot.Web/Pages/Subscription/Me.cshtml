@@ -25,11 +25,11 @@
             <strong>@sub.AccountTitle</strong>
         </div>
         <div class="sub-me-stat success">
-            <span>Token còn lại</span>
+            <span>Lượt hỏi còn lại</span>
             <strong>@sub.RemainingTokens.ToString("N0")</strong>
         </div>
         <div class="sub-me-stat warning">
-            <span>Token đã dùng</span>
+            <span>Lượt hỏi đã dùng</span>
             <strong>@sub.UsedTokens.ToString("N0")</strong>
         </div>
     </div>
@@ -51,8 +51,12 @@
             <span class="value">@sub.AccountTitle</span>
         </div>
         <div class="sub-me-detail-row">
-            <label>Token Limit</label>
+            <label>Hạn mức lượt hỏi</label>
             <span class="value">@sub.TokenLimit.ToString("N0")</span>
+        </div>
+        <div class="sub-me-detail-row">
+            <label>Thời gian reset tiếp theo</label>
+            <span class="value">@sub.NextRefreshTime.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss")</span>
         </div>
         <div class="sub-me-detail-row">
             <label>Quiz</label>
@@ -68,7 +72,7 @@
 
         <div class="sub-token-bar">
             <div class="sub-token-bar-label">
-                <span>Token sử dụng</span>
+                <span>Lượt hỏi đã dùng</span>
                 <span>@sub.UsedTokens.ToString("N0") / @sub.TokenLimit.ToString("N0")</span>
             </div>
             <div class="sub-token-bar-track">

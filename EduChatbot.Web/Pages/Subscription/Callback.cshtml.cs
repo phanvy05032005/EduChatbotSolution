@@ -46,7 +46,7 @@ public class CallbackModel : PageModel
             {
                 case PaymentStatus.SUCCESS:
                     IsSuccess = true;
-                    Message = "Thanh toán thành công! Bạn đã được nâng cấp lên Premium.";
+                    Message = "Thanh toán Premium thành công. Tài khoản của bạn đã được nâng cấp.";
                     break;
                 case PaymentStatus.CANCELLED:
                     IsSuccess = false;

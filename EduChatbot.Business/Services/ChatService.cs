@@ -16,18 +16,21 @@ public class ChatService : IChatService
     private readonly HttpClient _httpClient;
     private readonly OpenRouterSettings _settings;
     private readonly UserManager<ApplicationUser> _userManager;
+    private readonly ISubscriptionAccessService _accessService;
 
     public ChatService(
         IChatRepository chatRepository,
         IEmbeddingService embeddingService,
         HttpClient httpClient,
         UserManager<ApplicationUser> userManager,
+        ISubscriptionAccessService accessService,
         IOptions<OpenRouterSettings> settings)
     {
         _chatRepository = chatRepository;
         _embeddingService = embeddingService;
         _httpClient = httpClient;
         _userManager = userManager;
+        _accessService = accessService;
         _settings = settings.Value;
     }
 
@@ -61,13 +64,7 @@ public class ChatService : IChatService
 
     public async Task<ChatMessage> SendMessageAsync(int conversationId, string userId, string question)
     {
-        var user = await _userManager.FindByIdAsync(userId)
-            ?? throw new InvalidOperationException("User not found.");
-
-        if (user.UsedTokens >= user.TokenLimit)
-        {
-            throw new InvalidOperationException("Bạn đã dùng hết token của gói hiện tại. Vui lòng nâng cấp hoặc chờ reset hạn mức.");
-        }
+        await _accessService.CheckCanChatAsync(userId);
 
         // Step 1: Save user message to DB.
         var userMessage = new ChatMessage
@@ -111,9 +108,14 @@ public class ChatService : IChatService
             CreatedAt = DateTime.UtcNow
         };
         await _chatRepository.AddMessageAsync(aiMessage);
+        await _accessService.ConsumeChatRequestAsync(userId);
 
-        user.UsedTokens += aiResponse.UsedTokens;
-        await _userManager.UpdateAsync(user);
+        var user = await _userManager.FindByIdAsync(userId);
+        if (user != null)
+        {
+            user.UsedTokens += aiResponse.UsedTokens;
+            await _userManager.UpdateAsync(user);
+        }
 
         // Step 7: Update conversation title if this is the first message.
         conversation = await _chatRepository.GetConversationWithMessagesAsync(conversationId, userId);

@@ -56,18 +56,18 @@
                     else
                     {
                         <strong>@plan.Price.ToString("N0")</strong>
-                        <span> @plan.Currency</span>
+                        <span> @plan.Currency @(plan.DurationDays.HasValue ? $"/ {plan.DurationDays.Value} ngày" : "")</span>
                     }
                 </div>
 
                 <ul class="sub-plan-features">
                     <li>
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-                        @plan.TokenLimit.ToString("N0") tokens
+                        @plan.RequestLimit lượt hỏi / @(plan.RefreshIntervalMinutes == 1440 ? "ngày" : plan.RefreshIntervalMinutes + " phút")
                     </li>
                     <li>
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-                        Chat AI không giới hạn
+                        Hỗ trợ học tập qua Chat AI
                     </li>
                     @if (plan.QuizUnlocked)
                     {

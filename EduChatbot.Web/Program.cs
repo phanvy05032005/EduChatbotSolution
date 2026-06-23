@@ -86,6 +86,7 @@ app.Lifetime.ApplicationStarted.Register(() =>
 });
 
 await app.Services.SeedEduChatbotIdentityAsync();
+await EduChatbot.Business.Services.SubscriptionSeeder.SeedAsync(app.Services);
 
 app.Run();
 

@@ -13,4 +13,6 @@ public class MySubscriptionViewModel
     public int RemainingTokens => TokenLimit - UsedTokens;
 
     public bool QuizUnlocked { get; set; }
+
+    public DateTime NextRefreshTime { get; set; }
 }

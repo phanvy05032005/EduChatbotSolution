@@ -29,6 +29,10 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<EmailQueue> EmailQueues => Set<EmailQueue>();
 
     public DbSet<PaymentTransaction> PaymentTransactions => Set<PaymentTransaction>();
+
+    public DbSet<SubscriptionPlan> SubscriptionPlans => Set<SubscriptionPlan>();
+
+    public DbSet<Subscription> Subscriptions => Set<Subscription>();
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -198,14 +202,74 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.Property(pt => pt.UpdatedAt)
                 .HasColumnName("updated_at")
                 .HasColumnType("timestamp with time zone");
+            entity.Property(pt => pt.SubscriptionId)
+                .HasColumnName("subscription_id");
 
             entity.HasIndex(pt => pt.OrderCode).IsUnique();
             entity.HasIndex(pt => pt.UserId);
+            entity.HasIndex(pt => pt.SubscriptionId);
 
             entity.HasOne(pt => pt.User)
                 .WithMany()
                 .HasForeignKey(pt => pt.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(pt => pt.Subscription)
+                .WithMany()
+                .HasForeignKey(pt => pt.SubscriptionId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<SubscriptionPlan>(entity =>
+        {
+            entity.ToTable("subscription_plans");
+            entity.HasKey(p => p.Id);
+
+            entity.Property(p => p.Id).HasColumnName("id");
+            entity.Property(p => p.Name).HasColumnName("name").IsRequired().HasMaxLength(100);
+            entity.Property(p => p.Price).HasColumnName("price").HasColumnType("decimal(18,2)");
+            entity.Property(p => p.DurationDays).HasColumnName("duration_days");
+            entity.Property(p => p.RequestLimit).HasColumnName("request_limit");
+            entity.Property(p => p.RefreshIntervalMinutes).HasColumnName("refresh_interval_minutes");
+            entity.Property(p => p.AllowChat).HasColumnName("allow_chat");
+            entity.Property(p => p.AllowQuiz).HasColumnName("allow_quiz");
+            entity.Property(p => p.TokenLimit).HasColumnName("token_limit");
+            entity.Property(p => p.CreatedAt).HasColumnName("created_at").HasColumnType("timestamp with time zone");
+            entity.Property(p => p.UpdatedAt).HasColumnName("updated_at").HasColumnType("timestamp with time zone");
+        });
+
+        modelBuilder.Entity<Subscription>(entity =>
+        {
+            entity.ToTable("subscriptions");
+            entity.HasKey(s => s.Id);
+
+            entity.Property(s => s.Id).HasColumnName("id");
+            entity.Property(s => s.UserId).HasColumnName("user_id").IsRequired().HasMaxLength(450);
+            entity.Property(s => s.SubscriptionPlanId).HasColumnName("subscription_plan_id");
+            entity.Property(s => s.Status)
+                .HasColumnName("status")
+                .HasConversion<string>()
+                .HasMaxLength(20)
+                .HasDefaultValue(SubscriptionStatus.PENDING);
+            entity.Property(s => s.StartDate).HasColumnName("start_date").HasColumnType("timestamp with time zone");
+            entity.Property(s => s.EndDate).HasColumnName("end_date").HasColumnType("timestamp with time zone");
+            entity.Property(s => s.RemainingRequests).HasColumnName("remaining_requests");
+            entity.Property(s => s.RequestWindowStart).HasColumnName("request_window_start").HasColumnType("timestamp with time zone");
+            entity.Property(s => s.CreatedAt).HasColumnName("created_at").HasColumnType("timestamp with time zone");
+            entity.Property(s => s.UpdatedAt).HasColumnName("updated_at").HasColumnType("timestamp with time zone");
+
+            entity.HasIndex(s => new { s.UserId, s.Status });
+            entity.HasIndex(s => new { s.UserId, s.SubscriptionPlanId, s.Status });
+
+            entity.HasOne(s => s.User)
+                .WithMany()
+                .HasForeignKey(s => s.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(s => s.Plan)
+                .WithMany()
+                .HasForeignKey(s => s.SubscriptionPlanId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<Course>(entity =>

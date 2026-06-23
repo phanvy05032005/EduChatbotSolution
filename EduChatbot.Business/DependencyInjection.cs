@@ -78,6 +78,7 @@ public static class DependencyInjection
         services.AddScoped<IPaymentTransactionRepository, PaymentTransactionRepository>();
         services.AddScoped<IPayOSPaymentService, PayOSPaymentService>();
         services.AddScoped<ISubscriptionService, SubscriptionService>();
+        services.AddScoped<ISubscriptionAccessService, SubscriptionAccessService>();
         return services;
     }
 

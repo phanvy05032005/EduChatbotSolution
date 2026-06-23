@@ -29,6 +29,10 @@ public class PaymentTransaction
 
     public DateTime? UpdatedAt { get; set; }
 
+    public int? SubscriptionId { get; set; }
+
     // Navigation
     public ApplicationUser User { get; set; } = null!;
+
+    public Subscription? Subscription { get; set; }
 }
