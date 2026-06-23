@@ -3,6 +3,8 @@ using System.Text;
 using System.Text.Json;
 using EduChatbot.Data.Repositories;
 using EduChatbot.Models;
+using EduChatbot.Models.Identity;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
 
 namespace EduChatbot.Business.Services;
@@ -13,16 +15,19 @@ public class ChatService : IChatService
     private readonly IEmbeddingService _embeddingService;
     private readonly HttpClient _httpClient;
     private readonly OpenRouterSettings _settings;
+    private readonly UserManager<ApplicationUser> _userManager;
 
     public ChatService(
         IChatRepository chatRepository,
         IEmbeddingService embeddingService,
         HttpClient httpClient,
+        UserManager<ApplicationUser> userManager,
         IOptions<OpenRouterSettings> settings)
     {
         _chatRepository = chatRepository;
         _embeddingService = embeddingService;
         _httpClient = httpClient;
+        _userManager = userManager;
         _settings = settings.Value;
     }
 
@@ -56,6 +61,14 @@ public class ChatService : IChatService
 
     public async Task<ChatMessage> SendMessageAsync(int conversationId, string userId, string question)
     {
+        var user = await _userManager.FindByIdAsync(userId)
+            ?? throw new InvalidOperationException("User not found.");
+
+        if (user.UsedTokens >= user.TokenLimit)
+        {
+            throw new InvalidOperationException("Bạn đã dùng hết token của gói hiện tại. Vui lòng nâng cấp hoặc chờ reset hạn mức.");
+        }
+
         // Step 1: Save user message to DB.
         var userMessage = new ChatMessage
         {
@@ -77,7 +90,7 @@ public class ChatService : IChatService
         var context = BuildPromptContext(chunks);
 
         // Step 4: Call OpenRouter API.
-        var aiResponseText = await CallLlmAsync(question, context);
+        var aiResponse = await CallLlmAsync(question, context);
 
         // Step 5: Build source citation.
         var sourceCitations = chunks
@@ -91,13 +104,16 @@ public class ChatService : IChatService
         {
             ConversationId = conversationId,
             Role = "ai",
-            Content = aiResponseText,
+            Content = aiResponse.Content,
             SourceChunks = sourceCitations.Count > 0
                 ? JsonSerializer.Serialize(sourceCitations)
                 : null,
             CreatedAt = DateTime.UtcNow
         };
         await _chatRepository.AddMessageAsync(aiMessage);
+
+        user.UsedTokens += aiResponse.UsedTokens;
+        await _userManager.UpdateAsync(user);
 
         // Step 7: Update conversation title if this is the first message.
         conversation = await _chatRepository.GetConversationWithMessagesAsync(conversationId, userId);
@@ -140,7 +156,7 @@ public class ChatService : IChatService
         return sb.ToString();
     }
 
-    private async Task<string> CallLlmAsync(string question, string context)
+    private async Task<ChatCompletionResult> CallLlmAsync(string question, string context)
     {
         try
         {
@@ -179,7 +195,9 @@ public class ChatService : IChatService
 
             if (!response.IsSuccessStatusCode)
             {
-                return $"Sorry, the AI system is experiencing issues (HTTP {(int)response.StatusCode}). Please try again later.";
+                return new ChatCompletionResult(
+                    $"Sorry, the AI system is experiencing issues (HTTP {(int)response.StatusCode}). Please try again later.",
+                    EstimateTokenUsage(question, context));
             }
 
             using var doc = JsonDocument.Parse(responseBody);
@@ -189,16 +207,37 @@ public class ChatService : IChatService
                 .GetProperty("content")
                 .GetString();
 
-            return content ?? "No response received from AI.";
+            var usedTokens = EstimateTokenUsage(question, context);
+            if (doc.RootElement.TryGetProperty("usage", out var usageElement)
+                && usageElement.TryGetProperty("total_tokens", out var totalTokensElement)
+                && totalTokensElement.TryGetInt32(out var totalTokens)
+                && totalTokens > 0)
+            {
+                usedTokens = totalTokens;
+            }
+
+            return new ChatCompletionResult(
+                content ?? "No response received from AI.",
+                usedTokens);
         }
         catch (Exception ex)
         {
-            return $"Sorry, could not connect to AI: {ex.Message}";
+            return new ChatCompletionResult(
+                $"Sorry, could not connect to AI: {ex.Message}",
+                EstimateTokenUsage(question, context));
         }
+    }
+
+    private static int EstimateTokenUsage(string question, string context)
+    {
+        var totalChars = question.Length + context.Length;
+        return Math.Max(1, totalChars / 4);
     }
 
     public async Task<List<Course>> GetCoursesAsync()
     {
         return await _chatRepository.GetCoursesAsync();
     }
+
+    private sealed record ChatCompletionResult(string Content, int UsedTokens);
 }
